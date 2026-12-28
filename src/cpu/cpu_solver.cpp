@@ -71,12 +71,24 @@ class CpuSolver final : public Solver {
     for (Start& s : starts_) {
       s.saved_support = s.support;
       const auto centered = to_centered<std::uint8_t>(s.support, shape_);
-      s.support = to_fft_order<std::uint8_t>(half_support(centered, shape_, o.axis), shape_);
+      s.support = to_fft_order<std::uint8_t>(cut_support(centered, shape_, o), shape_);
     }
   }
 
   void apply(const DetwinEnd&) {
     for (Start& s : starts_) s.support = std::move(s.saved_support);
+  }
+
+  void apply(const WindowBegin& o) {
+    full_amplitude_ = amplitude_;
+    full_energy_ = energy_;
+    cpu::window(full_amplitude_, shape_, o.width, amplitude_);
+    energy_ = cpu::usable_energy(amplitude_, mask_);
+  }
+
+  void apply(const WindowEnd&) {
+    amplitude_ = std::move(full_amplitude_);
+    energy_ = full_energy_;
   }
 
   void iterate(int n, UpdateCoefficients c) {
@@ -103,6 +115,8 @@ class CpuSolver final : public Solver {
   std::vector<float> amplitude_;
   std::vector<std::uint8_t> mask_;
   double energy_;
+  std::vector<float> full_amplitude_;  // while a window is applied
+  double full_energy_ = 0.0;
   Options options_;
   std::vector<Complex> wave_;
   std::vector<Start> starts_;

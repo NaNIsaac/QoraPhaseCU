@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
+#include <numeric>
 #include <tuple>
 #include <variant>
 
@@ -155,6 +157,7 @@ class CudaSolver final : public Solver {
       QPCU_CHECK(cudaMemsetAsync(counters_.get(), 0, counters_.size() * sizeof(int), stream_));
     }
     run_iterations_ = 0;
+    energies_.clear();
     for (const Op& op : recipe.ops) {
       std::visit([this](const auto& o) { apply(o); }, op);
     }
@@ -264,7 +267,7 @@ class CudaSolver final : public Solver {
     for (int s = 0; s < starts_; ++s) {
       const auto part = std::span(host).subspan(static_cast<std::size_t>(s) * n_, n_);
       const auto half = to_fft_order<std::uint8_t>(
-          half_support(to_centered<std::uint8_t>(part, shape_), shape_, o.axis), shape_);
+          cut_support(to_centered<std::uint8_t>(part, shape_), shape_, o), shape_);
       std::ranges::copy(half, part.begin());
     }
     QPCU_CHECK(cudaMemcpy(support_.get(), host.data(), host.size(), cudaMemcpyHostToDevice));
@@ -273,6 +276,33 @@ class CudaSolver final : public Solver {
   void apply(const DetwinEnd&) {
     QPCU_CHECK(cudaMemcpyAsync(support_.get(), saved_.get(), support_.size(),
                                cudaMemcpyDeviceToDevice, stream_));
+  }
+
+  // The windowed amplitude replaces the full one in place, so the captured graphs and
+  // the callback plans, which hold its address, stay valid.
+  void apply(const WindowBegin& o) {
+    if (full_amp_.size() == 0) {
+      full_amp_ = DeviceBuffer<float>(n_);
+      QPCU_CHECK(cudaMemcpyAsync(full_amp_.get(), signed_amp_.get(), n_ * sizeof(float),
+                                 cudaMemcpyDeviceToDevice, stream_));
+    }
+    const int blocks = std::min(blocks_, static_cast<int>(partials_.size()));
+    cuda::window(full_amp_.get(), signed_amp_.get(), amp_.get(), dims3_u32(shape_), o.width,
+                 partials_.get(), blocks, stream_);
+    std::vector<float> sums(static_cast<std::size_t>(blocks));
+    QPCU_CHECK(cudaMemcpyAsync(sums.data(), partials_.get(), sums.size() * sizeof(float),
+                               cudaMemcpyDeviceToHost, stream_));
+    stream_.sync();
+    full_energy_ = energy_;
+    energy_ = std::accumulate(sums.begin(), sums.end(), 0.0);
+  }
+
+  void apply(const WindowEnd&) {
+    // an infinite width is a window of ones
+    cuda::window(full_amp_.get(), signed_amp_.get(), amp_.get(), dims3_u32(shape_),
+                 std::numeric_limits<float>::infinity(), partials_.get(),
+                 std::min(blocks_, static_cast<int>(partials_.size())), stream_);
+    energy_ = full_energy_;
   }
 
   void make_callback_plans() {
@@ -333,6 +363,7 @@ class CudaSolver final : public Solver {
       done += len;
       iteration_ += len;
       run_iterations_ += len;
+      energies_.insert(energies_.end(), static_cast<std::size_t>(len), energy_);
       if (options_.progress && iteration_ % options_.sync_every == 0) report();
     }
   }
@@ -404,11 +435,13 @@ class CudaSolver final : public Solver {
     for (int b = 0; b < batch_; ++b) {
       double num = 0.0;
       for (std::size_t k = 0; k < per_start; ++k) num += host_partials_[b * per_start + k];
-      errors_[static_cast<std::size_t>(g * batch_ + b)].push_back(to_error(num));
+      errors_[static_cast<std::size_t>(g * batch_ + b)].push_back(to_error(num, energy_));
     }
   }
 
-  float to_error(double num) const { return static_cast<float>(std::sqrt(num / (energy_ + kEps))); }
+  static float to_error(double num, double energy) {
+    return static_cast<float>(std::sqrt(num / (energy + kEps)));
+  }
 
   const CudaGraph& graph(int g, int len, UpdateCoefficients c, bool low) {
     const auto key = std::make_tuple(g, len, c.a, c.b, parity_, low);
@@ -429,7 +462,8 @@ class CudaSolver final : public Solver {
       for (int t = 0; t < run_iterations_; ++t) {
         for (int b = 0; b < batch_; ++b) {
           const std::size_t at = (static_cast<std::size_t>(g) * capacity_ + t) * batch_ + b;
-          errors_[static_cast<std::size_t>(g * batch_ + b)].push_back(to_error(host[at]));
+          errors_[static_cast<std::size_t>(g * batch_ + b)].push_back(
+              to_error(host[at], energies_[static_cast<std::size_t>(t)]));
         }
       }
     }
@@ -444,7 +478,7 @@ class CudaSolver final : public Solver {
         QPCU_CHECK(cudaMemcpyAsync(host.data(), last, host.size() * sizeof(double),
                                    cudaMemcpyDeviceToHost, stream_));
         stream_.sync();
-        for (int b = 0; b < batch_; ++b) latest[g * batch_ + b] = to_error(host[b]);
+        for (int b = 0; b < batch_; ++b) latest[g * batch_ + b] = to_error(host[b], energy_);
       }
     } else {
       for (int s = 0; s < starts_; ++s) latest[s] = errors_[s].back();
@@ -462,9 +496,12 @@ class CudaSolver final : public Solver {
   cuda::Stream stream_;
   cuda::FftPlan plan_;
   double energy_ = 0.0;
+  double full_energy_ = 0.0;      // while a window is applied
+  std::vector<double> energies_;  // per iteration of the current run
   DeviceBuffer<float> amp_;
   DeviceBuffer<std::uint8_t> mask_;
   DeviceBuffer<float> signed_amp_;
+  DeviceBuffer<float> full_amp_;  // signed_amp_ without a window; empty until one is used
   DeviceBuffer<std::uint8_t> support_;
   DeviceBuffer<std::uint8_t> saved_;
   DeviceBuffer<float2> x_;

@@ -28,6 +28,10 @@ TEST(Recipe, ValidateRejectsMalformed) {
   EXPECT_THROW(validate(recipe(DetwinEnd{})), std::invalid_argument);
   EXPECT_THROW(validate(recipe(detwin(detwin(ER{1})))), std::invalid_argument);
   EXPECT_THROW(validate(recipe(Shrinkwrap{.threshold = 0.0f})), std::invalid_argument);
+  EXPECT_THROW(validate(window(0.0f, ER{1})), std::invalid_argument);
+  EXPECT_THROW(validate(window(0.5f, window(0.5f, ER{1}))), std::invalid_argument);
+  EXPECT_THROW(validate(recipe(WindowBegin{0.5f}, ER{1})), std::invalid_argument);
+  EXPECT_THROW(validate(recipe(WindowEnd{})), std::invalid_argument);
 }
 
 }  // namespace

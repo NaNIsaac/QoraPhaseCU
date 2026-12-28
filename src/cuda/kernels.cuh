@@ -86,6 +86,11 @@ void real_to_complex(const float* in, float2* out, std::size_t n, cudaStream_t s
 void gaussian(float2* w, std::array<std::uint32_t, 3> dims, float sigma, int batch,
               cudaStream_t stream);
 
+// signed_amp = full * exp(k |f|^2), masked pixels stay -1; amp is the same without
+// the marks. Per-block sums of amp^2 over usable pixels go into partials.
+void window(const float* full, float* signed_amp, float* amp, std::array<std::uint32_t, 3> dims,
+            float width, float* partials, int blocks, cudaStream_t stream);
+
 struct LevelAccumulator {
   double sum;
   unsigned long long count;

@@ -16,6 +16,10 @@ namespace qpcu::cpu {
 // sum of amplitude^2 over usable pixels: the error denominator.
 double usable_energy(std::span<const float> amplitude, std::span<const std::uint8_t> mask);
 
+// `amplitude` times the detector window (WindowBegin).
+void window(std::span<const float> amplitude, const Shape& shape, float width,
+            std::span<float> out);
+
 // In place on the ortho-normalised wave; returns the Fourier error of the input.
 float modulus(std::span<Complex> wave, std::span<const float> amplitude,
               std::span<const std::uint8_t> mask, double energy);

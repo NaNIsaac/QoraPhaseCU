@@ -50,4 +50,8 @@ QPCU_HD float fftfreq(std::uint32_t k, std::uint32_t n) {
   return static_cast<float>(s) / static_cast<float>(n);
 }
 
+// Exponent k of the detector window exp(k |f|^2) whose standard deviation is
+// `width` times the extent of each axis.
+QPCU_HD float window_exponent(float width) { return -0.5f / (width * width); }
+
 }  // namespace qpcu::detail

@@ -46,4 +46,9 @@ std::vector<float> simulate_intensity(std::span<const Complex> object, const Sha
 std::vector<std::uint8_t> half_support(std::span<const std::uint8_t> support, const Shape& shape,
                                        int axis = 0);
 
+// Keeps the part of `support` in the first half of the array along the first two
+// axes: a quadrant in 2D, a quarter column in 3D.
+std::vector<std::uint8_t> quadrant_support(std::span<const std::uint8_t> support,
+                                           const Shape& shape);
+
 }  // namespace qpcu

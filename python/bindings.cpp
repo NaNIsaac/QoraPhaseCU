@@ -20,6 +20,7 @@ template <class T>
 using Input = nb::ndarray<const T, nb::c_contig, nb::device::cpu>;
 
 // (kind, n, beta, threshold, sigma, method, axis), flattened by the Python side.
+// detwin_begin has its cut in `method`, window_begin its width in `sigma`.
 using OpTuple = std::tuple<std::string, int, float, float, float, std::string, int>;
 
 qpcu::Shape shape_of(const Input<float>& a) {
@@ -53,9 +54,14 @@ qpcu::Recipe to_recipe(const std::vector<OpTuple>& ops) {
       const auto m = method == "rms" ? qpcu::Threshold::rms : qpcu::Threshold::max;
       r.ops.emplace_back(qpcu::Shrinkwrap{threshold, sigma, m});
     } else if (kind == "detwin_begin") {
-      r.ops.emplace_back(qpcu::DetwinBegin{axis});
+      r.ops.emplace_back(
+          qpcu::DetwinBegin{axis, method == "quadrant" ? qpcu::Cut::quadrant : qpcu::Cut::half});
     } else if (kind == "detwin_end") {
       r.ops.emplace_back(qpcu::DetwinEnd{});
+    } else if (kind == "window_begin") {
+      r.ops.emplace_back(qpcu::WindowBegin{sigma});
+    } else if (kind == "window_end") {
+      r.ops.emplace_back(qpcu::WindowEnd{});
     } else {
       throw std::invalid_argument("unknown recipe operation '" + kind + "'");
     }

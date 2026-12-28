@@ -86,6 +86,31 @@ TEST_P(CudaVariants, AgreesWithCpu) {
   }
 }
 
+TEST_P(CudaVariants, WindowAndQuadrantAgreeWithCpu) {
+  REQUIRE_CUDA();
+  for (const Shape& shape : {Shape{64, 48}, Shape{21, 15}, Shape{16, 20, 12}}) {
+    const auto s = test::triangle(shape, 6);
+    std::vector<std::uint8_t> mask(numel(shape), 0);
+    mask[5] = 1;
+    const Problem p = make_problem(s.intensity, shape, s.support, mask);
+    const Recipe r = recipe(
+        window(0.7f, ER{2}, recipe(DetwinBegin{.cut = Cut::quadrant}, ER{1}, DetwinEnd{}), HIO{4}),
+        ER{3}, window(0.9f, Shrinkwrap{.threshold = 0.15f}, HIO{3}), ER{4});
+    const auto c = reconstruct(p, r, {.starts = 2, .seed = 3});
+    const auto g = reconstruct(
+        p, r,
+        {.backend = Backend::cuda, .variant = GetParam(), .starts = 2, .seed = 3, .sync_every = 4});
+    for (std::size_t k = 0; k < 2; ++k) {
+      ASSERT_EQ(g[k].errors.size(), c[k].errors.size());
+      for (std::size_t i = 0; i < c[k].errors.size(); ++i) {
+        EXPECT_NEAR(g[k].errors[i], c[k].errors[i], 1e-3f * c[k].errors[i] + 1e-6f) << i;
+      }
+      EXPECT_LT(relative_diff(g[k].object, c[k].object), 1e-3f);
+      EXPECT_EQ(g[k].support, c[k].support);
+    }
+  }
+}
+
 // An odd element count takes the scalar path instead of the paired 16-byte loads.
 TEST_P(CudaVariants, OddLengthAgreesWithCpu) {
   REQUIRE_CUDA();
