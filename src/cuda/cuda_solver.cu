@@ -146,6 +146,8 @@ class CudaSolver final : public Solver {
 
   void run(const Recipe& recipe) override {
     validate(recipe);
+    // a progress callback that threw inside a window left it applied
+    if (windowed_) apply(WindowEnd{});
     if (device_reduce()) {
       const auto needed = static_cast<std::size_t>(groups_) * batch_ * recipe.iterations();
       if (errs_.size() < needed) errs_ = DeviceBuffer<double>(needed);
@@ -278,7 +280,8 @@ class CudaSolver final : public Solver {
                                cudaMemcpyDeviceToDevice, stream_));
   }
 
-  // The windowed amplitude replaces the full one in place, so the captured graphs and
+  // The problem is fixed at construction, so one copy of the full amplitude serves every
+  // window. The windowed amplitude replaces it in place, so the captured graphs and
   // the callback plans, which hold its address, stay valid.
   void apply(const WindowBegin& o) {
     if (full_amp_.size() == 0) {
@@ -294,6 +297,7 @@ class CudaSolver final : public Solver {
                                cudaMemcpyDeviceToHost, stream_));
     stream_.sync();
     full_energy_ = energy_;
+    windowed_ = true;
     energy_ = std::accumulate(sums.begin(), sums.end(), 0.0);
   }
 
@@ -303,6 +307,7 @@ class CudaSolver final : public Solver {
                  std::numeric_limits<float>::infinity(), partials_.get(),
                  std::min(blocks_, static_cast<int>(partials_.size())), stream_);
     energy_ = full_energy_;
+    windowed_ = false;
   }
 
   void make_callback_plans() {
@@ -496,7 +501,8 @@ class CudaSolver final : public Solver {
   cuda::Stream stream_;
   cuda::FftPlan plan_;
   double energy_ = 0.0;
-  double full_energy_ = 0.0;      // while a window is applied
+  double full_energy_ = 0.0;  // while a window is applied
+  bool windowed_ = false;
   std::vector<double> energies_;  // per iteration of the current run
   DeviceBuffer<float> amp_;
   DeviceBuffer<std::uint8_t> mask_;
