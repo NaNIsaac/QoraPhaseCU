@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <stdexcept>
 #include <string>
 
 #include "qoraphasecu/metrics.hpp"
@@ -116,6 +117,28 @@ TEST_P(CudaVariants, GivenStartMatchesCpu) {
     EXPECT_LT(relative_diff(g[k].object, c[k].object), 1e-4f) << k;
     EXPECT_NEAR(g[k].error(), c[k].error(), 1e-4f * c[k].error() + 1e-7f) << k;
   }
+}
+
+void expect_full_support_after_an_aborted_detwin(Options o) {
+  const auto s = test::triangle({32, 24}, 8);
+  const Problem p = make_problem(s.intensity, s.shape, s.support);
+  bool abort = true;
+  o.sync_every = 2;
+  o.progress = [&](int, std::span<const float>) {
+    if (abort) throw std::runtime_error("stop");
+  };
+  const auto solver = make_solver(p, o);
+  EXPECT_THROW(solver->run(detwin(ER{4})), std::runtime_error);
+  abort = false;
+  solver->run(recipe(ER{1}));
+  EXPECT_EQ(solver->results()[0].support, p.support);
+}
+
+TEST(Cpu, AbortedDetwinIsLifted) { expect_full_support_after_an_aborted_detwin({}); }
+
+TEST_P(CudaVariants, AbortedDetwinIsLifted) {
+  REQUIRE_CUDA();
+  expect_full_support_after_an_aborted_detwin({.backend = Backend::cuda, .variant = GetParam()});
 }
 
 TEST_P(CudaVariants, ProgressMatchesTheErrorHistory) {
