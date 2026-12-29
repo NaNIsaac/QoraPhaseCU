@@ -30,6 +30,7 @@ Recipe default_recipe() {
 void validate(const Recipe& recipe) {
   if (recipe.ops.empty()) throw std::invalid_argument("recipe is empty");
   bool in_detwin = false;
+  bool in_window = false;
   for (const Op& op : recipe.ops) {
     std::visit(Overloaded{
                    [](const ER& s) {
@@ -54,10 +55,20 @@ void validate(const Recipe& recipe) {
                      if (!in_detwin) throw std::invalid_argument("DetwinEnd without DetwinBegin");
                      in_detwin = false;
                    },
+                   [&](const WindowBegin& s) {
+                     if (!(s.width > 0.0f)) throw std::invalid_argument("window needs width > 0");
+                     if (in_window) throw std::invalid_argument("nested window");
+                     in_window = true;
+                   },
+                   [&](const WindowEnd&) {
+                     if (!in_window) throw std::invalid_argument("WindowEnd without WindowBegin");
+                     in_window = false;
+                   },
                },
                op);
   }
   if (in_detwin) throw std::invalid_argument("DetwinBegin without DetwinEnd");
+  if (in_window) throw std::invalid_argument("WindowBegin without WindowEnd");
 }
 
 }  // namespace qpcu

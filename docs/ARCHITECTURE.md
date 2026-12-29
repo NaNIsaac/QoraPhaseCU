@@ -4,7 +4,8 @@
 include/qoraphasecu/   public API, the same for both backends
   problem.hpp          Problem, make_problem, autocorrelation_support, half_support,
                        simulate_intensity
-  recipe.hpp           ER, HIO, RAAR, Shrinkwrap, DetwinBegin/End, recipe/repeat/detwin
+  recipe.hpp           ER, HIO, RAAR, Shrinkwrap, DetwinBegin/End, WindowBegin/End,
+                       recipe/repeat/detwin/window
   solver.hpp           Backend, Variant, Options, Reconstruction, Solver, reconstruct
   operators.hpp        single projections in qpcu::cpu and qpcu::cuda, for tests
   metrics.hpp          aligned_error
@@ -50,7 +51,10 @@ different phases for the same seed.
 `repeat` and `detwin` expand when the recipe is built, so a recipe is a
 `std::vector` of operations and a backend walks it without recursion. Detwin
 becomes a `DetwinBegin` that saves the support and installs the half support,
-and a `DetwinEnd` that restores the saved one. QoraPhase's `lax.scan` over a
+and a `DetwinEnd` that restores the saved one; its cut is half the support or, with
+`Cut::quadrant`, a quadrant of the array. `window` works the same way on the measured
+amplitude: `WindowBegin` multiplies it by a Gaussian centred on q = 0, `WindowEnd` restores
+it. On the GPU the windowed amplitude is written in place, so captured graphs stay valid. QoraPhase's `lax.scan` over a
 nested recipe is a compile-time device; here the loop is plain C++ and the CUDA
 graph plays the role of the compiled body.
 

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "qoraphasecu/problem.hpp"
+#include "qoraphasecu/recipe.hpp"
 
 namespace qpcu::detail {
 
@@ -44,6 +45,12 @@ std::vector<T> to_fft_order(std::span<const T> in, const Shape& shape) {
 template <class T>
 std::vector<T> to_centered(std::span<const T> in, const Shape& shape) {
   return roll(in, shape, false);
+}
+
+inline std::vector<std::uint8_t> cut_support(std::span<const std::uint8_t> support,
+                                             const Shape& shape, const DetwinBegin& o) {
+  return o.cut == Cut::quadrant ? quadrant_support(support, shape)
+                                : half_support(support, shape, o.axis);
 }
 
 }  // namespace qpcu::detail
