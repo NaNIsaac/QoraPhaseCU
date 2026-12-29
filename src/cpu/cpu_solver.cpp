@@ -44,6 +44,8 @@ class CpuSolver final : public Solver {
 
   void run(const Recipe& recipe) override {
     validate(recipe);
+    // a progress callback that threw inside a detwin left the support cut
+    if (cut_) apply(DetwinEnd{});
     // a progress callback that threw inside a window left it applied
     if (windowed_) apply(WindowEnd{});
     for (const Op& op : recipe.ops) {
@@ -70,6 +72,7 @@ class CpuSolver final : public Solver {
   }
 
   void apply(const DetwinBegin& o) {
+    cut_ = true;
     for (Start& s : starts_) {
       s.saved_support = s.support;
       const auto centered = to_centered<std::uint8_t>(s.support, shape_);
@@ -78,6 +81,7 @@ class CpuSolver final : public Solver {
   }
 
   void apply(const DetwinEnd&) {
+    cut_ = false;
     for (Start& s : starts_) s.support = std::move(s.saved_support);
   }
 
@@ -126,6 +130,7 @@ class CpuSolver final : public Solver {
   std::vector<Complex> wave_;
   std::vector<Start> starts_;
   int iteration_ = 0;
+  bool cut_ = false;  // inside a detwin
 };
 
 }  // namespace

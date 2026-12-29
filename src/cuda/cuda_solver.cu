@@ -146,6 +146,8 @@ class CudaSolver final : public Solver {
 
   void run(const Recipe& recipe) override {
     validate(recipe);
+    // a progress callback that threw inside a detwin left the support cut
+    if (cut_) apply(DetwinEnd{});
     // a progress callback that threw inside a window left it applied
     if (windowed_) apply(WindowEnd{});
     if (device_reduce()) {
@@ -262,6 +264,7 @@ class CudaSolver final : public Solver {
   void apply(const DetwinBegin& o) {
     QPCU_CHECK(cudaMemcpyAsync(saved_.get(), support_.get(), support_.size(),
                                cudaMemcpyDeviceToDevice, stream_));
+    cut_ = true;
     std::vector<std::uint8_t> host(support_.size());
     QPCU_CHECK(
         cudaMemcpyAsync(host.data(), support_.get(), host.size(), cudaMemcpyDeviceToHost, stream_));
@@ -276,6 +279,7 @@ class CudaSolver final : public Solver {
   }
 
   void apply(const DetwinEnd&) {
+    cut_ = false;
     QPCU_CHECK(cudaMemcpyAsync(support_.get(), saved_.get(), support_.size(),
                                cudaMemcpyDeviceToDevice, stream_));
   }
@@ -532,6 +536,7 @@ class CudaSolver final : public Solver {
   std::map<std::tuple<int, int, float, float, int, bool>, std::unique_ptr<CudaGraph>> graphs_;
   int capacity_ = 0;
   int iteration_ = 0;
+  bool cut_ = false;  // inside a detwin
   int run_iterations_ = 0;
 };
 
