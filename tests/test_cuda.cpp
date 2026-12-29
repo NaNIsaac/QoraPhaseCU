@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <stdexcept>
 #include <string>
 
 #include "qoraphasecu/metrics.hpp"
@@ -84,6 +85,74 @@ TEST_P(CudaVariants, AgreesWithCpu) {
     EXPECT_LT(relative_diff(g[k].object, c[k].object), 1e-3f);
     EXPECT_EQ(g[k].support, c[k].support);
   }
+}
+
+TEST_P(CudaVariants, WindowAndQuadrantAgreeWithCpu) {
+  REQUIRE_CUDA();
+  for (const Shape& shape : {Shape{64, 48}, Shape{21, 15}, Shape{16, 20, 12}}) {
+    const auto s = test::triangle(shape, 6);
+    std::vector<std::uint8_t> mask(numel(shape), 0);
+    mask[5] = 1;
+    const Problem p = make_problem(s.intensity, shape, s.support, mask);
+    const Recipe r = recipe(
+        window(0.7f, ER{2}, recipe(DetwinBegin{.cut = Cut::quadrant}, ER{1}, DetwinEnd{}), HIO{4}),
+        ER{3}, window(0.9f, Shrinkwrap{.threshold = 0.15f}, HIO{3}), ER{4});
+    const auto c = reconstruct(p, r, {.starts = 2, .seed = 3});
+    const auto g = reconstruct(
+        p, r,
+        {.backend = Backend::cuda, .variant = GetParam(), .starts = 2, .seed = 3, .sync_every = 4});
+    for (std::size_t k = 0; k < 2; ++k) {
+      ASSERT_EQ(g[k].errors.size(), c[k].errors.size());
+      for (std::size_t i = 0; i < c[k].errors.size(); ++i) {
+        EXPECT_NEAR(g[k].errors[i], c[k].errors[i], 1e-3f * c[k].errors[i] + 1e-6f) << i;
+      }
+      EXPECT_LT(relative_diff(g[k].object, c[k].object), 1e-3f);
+      EXPECT_EQ(g[k].support, c[k].support);
+    }
+  }
+}
+
+// One solver, several runs: each window starts from the measured amplitude, not from
+// what the window before it left.
+TEST_P(CudaVariants, WindowsOfLaterRunsAgreeWithCpu) {
+  REQUIRE_CUDA();
+  const auto s = test::triangle({32, 24}, 8);
+  const Problem p = make_problem(s.intensity, s.shape, s.support);
+  const auto c = make_solver(p, {.seed = 3});
+  const auto g = make_solver(p, {.backend = Backend::cuda, .variant = GetParam(), .seed = 3});
+  for (const Recipe& r : {window(0.5f, ER{3}), window(0.8f, ER{3}), recipe(ER{3})}) {
+    c->run(r);
+    g->run(r);
+  }
+  const auto a = c->results()[0];
+  const auto b = g->results()[0];
+  ASSERT_EQ(b.errors.size(), 9u);
+  for (std::size_t i = 0; i < 9; ++i) EXPECT_NEAR(b.errors[i], a.errors[i], 1e-3f * a.errors[i]);
+  EXPECT_LT(relative_diff(b.object, a.object), 1e-3f);
+}
+
+void expect_full_amplitude_after_an_aborted_window(Options o) {
+  const auto s = test::triangle({32, 24}, 8);
+  const Problem p = make_problem(s.intensity, s.shape, s.support);
+  bool abort = true;
+  o.sync_every = 2;
+  o.progress = [&](int, std::span<const float>) {
+    if (abort) throw std::runtime_error("stop");
+  };
+  const auto solver = make_solver(p, o);
+  EXPECT_THROW(solver->run(window(0.5f, ER{4})), std::runtime_error);
+  abort = false;
+  const auto start = solver->results()[0].object;
+  solver->run(recipe(ER{1}));
+  const float expected = reconstruct(p, recipe(ER{1}), {.start = start})[0].error();
+  EXPECT_NEAR(solver->results()[0].error(), expected, 1e-3f * expected);
+}
+
+TEST(Cpu, AbortedWindowIsLifted) { expect_full_amplitude_after_an_aborted_window({}); }
+
+TEST_P(CudaVariants, AbortedWindowIsLifted) {
+  REQUIRE_CUDA();
+  expect_full_amplitude_after_an_aborted_window({.backend = Backend::cuda, .variant = GetParam()});
 }
 
 // An odd element count takes the scalar path instead of the paired 16-byte loads.

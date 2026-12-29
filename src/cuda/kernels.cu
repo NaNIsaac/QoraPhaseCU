@@ -221,6 +221,33 @@ __global__ void gaussian_kernel(float2* w, uint3 dims, float k, float inv_n) {
   }
 }
 
+__global__ void window_kernel(const float* full, float* signed_amp, float* amp, uint3 dims, float k,
+                              float* partials) {
+  const std::size_t n = std::size_t{dims.x} * dims.y * dims.z;
+  const std::size_t stride = std::size_t{gridDim.x} * blockDim.x;
+  float acc = 0.0f;
+  for (std::size_t i = blockIdx.x * std::size_t{blockDim.x} + threadIdx.x; i < n; i += stride) {
+    const float a = full[i];
+    if (a < 0.0f) {
+      signed_amp[i] = a;
+      amp[i] = 0.0f;
+      continue;
+    }
+    const auto ix = static_cast<std::uint32_t>(i % dims.z);
+    const auto iy = static_cast<std::uint32_t>((i / dims.z) % dims.y);
+    const auto iz = static_cast<std::uint32_t>(i / (std::size_t{dims.z} * dims.y));
+    const float fz = detail::fftfreq(iz, dims.x);
+    const float fy = detail::fftfreq(iy, dims.y);
+    const float fx = detail::fftfreq(ix, dims.z);
+    const float v = a * expf(k * (fz * fz + fy * fy + fx * fx));
+    signed_amp[i] = v;
+    amp[i] = v;
+    acc += v * v;
+  }
+  const float total = block_sum_shuffle(acc);
+  if (threadIdx.x == 0) partials[blockIdx.x] = total;
+}
+
 __global__ void level_kernel(const float2* blurred, const std::uint8_t* support, std::size_t n,
                              Threshold method, LevelAccumulator* acc) {
   blurred += blockIdx.y * n;
@@ -382,6 +409,12 @@ void gaussian(float2* w, std::array<std::uint32_t, 3> dims, float sigma, int bat
   const float k = -2.0f * pi * pi * sigma * sigma;
   gaussian_kernel<<<grid(grid_blocks(n), batch), kThreads, 0, stream>>>(
       w, {dims[0], dims[1], dims[2]}, k, 1.0f / static_cast<float>(n));
+}
+
+void window(const float* full, float* signed_amp, float* amp, std::array<std::uint32_t, 3> dims,
+            float width, float* partials, int blocks, cudaStream_t stream) {
+  window_kernel<<<blocks, kThreads, 0, stream>>>(full, signed_amp, amp, {dims[0], dims[1], dims[2]},
+                                                 detail::window_exponent(width), partials);
 }
 
 void shrinkwrap_level(const float2* blurred, const std::uint8_t* support, std::size_t n, int batch,

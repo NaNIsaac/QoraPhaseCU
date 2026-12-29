@@ -126,4 +126,17 @@ std::vector<std::uint8_t> half_support(std::span<const std::uint8_t> support, co
   return out;
 }
 
+std::vector<std::uint8_t> quadrant_support(std::span<const std::uint8_t> support,
+                                           const Shape& shape) {
+  check_shape(shape);
+  const std::size_t depth = shape.size() == 3 ? shape[2] : 1;
+  std::vector<std::uint8_t> out(support.size());
+  for (std::size_t i = 0; i < support.size(); ++i) {
+    const std::size_t row = i / (shape[1] * depth);
+    const std::size_t column = (i / depth) % shape[1];
+    out[i] = support[i] && row < shape[0] / 2 && column < shape[1] / 2;
+  }
+  return out;
+}
+
 }  // namespace qpcu

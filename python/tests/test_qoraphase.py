@@ -64,8 +64,10 @@ def test_both_libraries_converge_to_the_same_object(triangle, support_given):
     obj, support, intensity = triangle
     support = support if support_given else None
     recipe = qp.Recipe(qp.HIO(300), qp.ER(100)) if support_given else qp.default_recipe()
-    theirs = qp.reconstruct(intensity, support=support, recipe=recipe, starts=4).best
-    ours = qpc.reconstruct(intensity, support=support, recipe=recipe, starts=4).best
+    # About one start in three converges without a support, and which ones changes with the JAX
+    # version, so the best of a few would fail by chance.
+    theirs = qp.reconstruct(intensity, support=support, recipe=recipe, starts=16).best
+    ours = qpc.reconstruct(intensity, support=support, recipe=recipe, starts=16).best
     assert theirs.error < THRESHOLD and ours.error < THRESHOLD
     theirs_object = np.asarray(theirs.object)
     assert qpc.aligned_error(ours.object, theirs_object) < 1e-2

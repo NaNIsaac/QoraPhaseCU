@@ -150,6 +150,12 @@ ensemble.best.to_qoraphase()  # a qp.Reconstruction
 ensemble.to_qoraphase(qp.CDI(intensity, support=support)).average()  # qp.Ensemble
 ```
 
+Two operations have no QoraPhase stage: `qpc.window(*stages, width=0.7)` runs stages against
+the measured amplitude times a Gaussian whose standard deviation is `width` times the extent of
+each axis, for low-to-high resolution schedules, and `qpc.detwin(..., cut="quadrant")` keeps a
+quadrant of the array instead of half the support. Tests compare both with the CPU backend in
+every fp32 variant; the fp16 variants (`half`, `mixed`) are not compared for them.
+
 `ER`, `HIO`, `RAAR`, `Shrinkwrap`, `Recipe`, `repeat` and `detwin` convert with
 their parameters. Any other stage, including a subclass of one of these (its
 `step` may differ), raises `TypeError` naming it. The plain arrays already follow

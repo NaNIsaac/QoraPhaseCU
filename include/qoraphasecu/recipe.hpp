@@ -33,15 +33,30 @@ struct Shrinkwrap {
   Threshold method = Threshold::max;
 };
 
-// Cuts the support in half (see half_support) until the matching DetwinEnd,
-// which restores the support saved here.
+// How detwin cuts the support: below its centre of mass along one axis
+// (half_support), or to the first half of the array along the first two axes
+// (quadrant_support).
+enum class Cut { half, quadrant };
+
+// Cuts the support until the matching DetwinEnd, which restores the support
+// saved here. `axis` applies to Cut::half only.
 struct DetwinBegin {
   int axis = 0;
+  Cut cut = Cut::half;
 };
 
 struct DetwinEnd {};
 
-using Op = std::variant<ER, HIO, RAAR, Shrinkwrap, DetwinBegin, DetwinEnd>;
+// Multiplies the measured amplitude by a Gaussian centred on q = 0 until the
+// matching WindowEnd. Its standard deviation along each axis is `width` times the
+// extent. The errors in between are relative to the windowed amplitude.
+struct WindowBegin {
+  float width;
+};
+
+struct WindowEnd {};
+
+using Op = std::variant<ER, HIO, RAAR, Shrinkwrap, DetwinBegin, DetwinEnd, WindowBegin, WindowEnd>;
 
 // A flat list of operations. repeat() and detwin() expand in place, so a backend
 // only ever walks a vector and never recurses.
@@ -79,10 +94,16 @@ Recipe detwin(const Parts&... parts) {
   return recipe(DetwinBegin{}, parts..., DetwinEnd{});
 }
 
+template <class... Parts>
+Recipe window(float width, const Parts&... parts) {
+  return recipe(WindowBegin{width}, parts..., WindowEnd{});
+}
+
 // RAAR, a detwin pass, then shrinkwrapped RAAR and ER: QoraPhase's default.
 Recipe default_recipe();
 
-// Throws std::invalid_argument on non-positive counts or unbalanced detwin.
+// Throws std::invalid_argument on non-positive counts or widths, and on
+// unbalanced or nested detwin or window.
 void validate(const Recipe& recipe);
 
 }  // namespace qpcu

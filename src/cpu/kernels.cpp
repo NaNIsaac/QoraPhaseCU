@@ -22,6 +22,23 @@ double usable_energy(std::span<const float> amplitude, std::span<const std::uint
   return sum;
 }
 
+void window(std::span<const float> amplitude, const Shape& shape, float width,
+            std::span<float> out) {
+  const auto d = detail::dims3(shape);
+  const float k = detail::window_exponent(width);
+#pragma omp parallel for
+  for (Index i = 0; i < std::ssize(amplitude); ++i) {
+    const auto at = static_cast<std::size_t>(i);
+    const float fz = detail::fftfreq(static_cast<std::uint32_t>(at / (d[1] * d[2])),
+                                     static_cast<std::uint32_t>(d[0]));
+    const float fy = detail::fftfreq(static_cast<std::uint32_t>((at / d[2]) % d[1]),
+                                     static_cast<std::uint32_t>(d[1]));
+    const float fx =
+        detail::fftfreq(static_cast<std::uint32_t>(at % d[2]), static_cast<std::uint32_t>(d[2]));
+    out[i] = amplitude[i] * std::exp(k * (fz * fz + fy * fy + fx * fx));
+  }
+}
+
 float modulus(std::span<Complex> wave, std::span<const float> amplitude,
               std::span<const std::uint8_t> mask, double energy) {
   double num = 0.0;

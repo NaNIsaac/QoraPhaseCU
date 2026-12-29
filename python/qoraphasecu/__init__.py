@@ -28,7 +28,7 @@ from .api import (
     reconstruct,
 )
 from .interop import from_qoraphase
-from .recipe import ER, HIO, RAAR, Recipe, Shrinkwrap, default_recipe, detwin, repeat
+from .recipe import ER, HIO, RAAR, Recipe, Shrinkwrap, default_recipe, detwin, repeat, window
 
 __all__ = [
     "ER",
@@ -46,4 +46,5 @@ __all__ = [
     "from_qoraphase",
     "reconstruct",
     "repeat",
+    "window",
 ]
